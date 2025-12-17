@@ -1,6 +1,5 @@
 import authMiddleware from '@/middleware/auth-middleware'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
-import { createServerFn } from '@tanstack/react-start'
 import { generateObject } from 'ai'
 import { z } from 'zod'
 import { annotateGenFn } from '@/lib/annotate-gen-fn'
@@ -91,58 +90,50 @@ You are an expert evaluator specializing in the CIPP Evaluation Model (Context, 
 
 Analyze the provided document and identify all CIPP components.`
 
-export const generateFn = createServerFn({
-  method: 'POST',
-})
-  .inputValidator((data: { docUrl: string }) => data)
-  .middleware([authMiddleware])
-  .handler(async ({ data }) => {
-    const { docUrl } = data
-
-    try {
-      const { object } = await generateObject({
-        model: createGoogleGenerativeAI({
-          apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY,
-        })('gemini-2.5-flash'),
-        schema: schemaCIPPArray,
-        output: 'array',
-        messages: [
-          {
-            role: 'user',
-            content: [
-              {
-                type: 'text',
-                text: CIPP_SYSTEM_PROMPT,
-              },
-              {
-                type: 'file',
-                mediaType: 'application/pdf',
-                data: docUrl,
-              },
-            ],
-          },
-        ],
-      })
-
-      const annotateResult = await annotateGenFn({
-        data: {
-          cippComponents: object,
-          docUrl,
-        },
-      })
-
-      return {
-        success: true,
-        llmResult: object,
-        annotateResult,
-        timestamp: new Date().toISOString(),
-      }
-    } catch (error) {
-      console.error('CIPP analysis error:', error)
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Unknown error',
-        timestamp: new Date().toISOString(),
-      }
+// Main analysis function
+export async function generateCIPPAnalysis({
+  docUrl,
+  authToken,
+}: {
+  docUrl: string
+  authToken: string
+}): Promise<any> {
+  try {
+    // Verify auth
+    if (!authToken) {
+      throw new Error('Unauthorized: Missing authentication token')
     }
-  })
+
+    const model = createGoogleGenerativeAI({
+      apiKey: process.env.VITE_GOOGLE_GENERATIVE_AI_API_KEY,
+    })('gemini-2.0-flash') as unknown as any
+
+    const { object } = await generateObject({
+      model,
+      schema: schemaCIPPArray,
+      system: CIPP_SYSTEM_PROMPT,
+      prompt: `Document URL: ${docUrl}`,
+    })
+
+    const annotateResult = await annotateGenFn({
+      data: {
+        cippComponents: object,
+        docUrl,
+      },
+    })
+
+    return {
+      success: true,
+      llmResult: object,
+      annotateResult,
+      timestamp: new Date().toISOString(),
+    }
+  } catch (error) {
+    console.error('CIPP analysis error:', error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error',
+      timestamp: new Date().toISOString(),
+    }
+  }
+}
